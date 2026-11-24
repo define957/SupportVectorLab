@@ -7,23 +7,25 @@
 hinge_mbsvm(
   X,
   y,
-  C = 1,
+  C = rep(1, length(unique(y))),
+  v = rep(1e-05, length(unique(y))),
   kernel = c("linear", "rbf", "poly"),
   gamma = 1/ncol(X),
   degree = 3,
   coef0 = 0,
-  eps = 1e-05,
-  max.steps = 4000,
-  solver = c("dual"),
+  eps = .Machine$double.eps,
+  max.steps = 1e+08,
   fit_intercept = TRUE,
-  randx = 1,
-  ...
+  reduce_set = NULL,
+  method_ls = c("qr", "normal-chol")
 )
 }
 \arguments{
 \item{X, y}{dataset and label.}
 
-\item{C}{plenty term.}
+\item{C}{penalty parameters, one for each class.}
+
+\item{v}{regularization parameters, one for each class.}
 
 \item{kernel}{kernel function. The definitions of various kernel functions are as follows:
 \describe{
@@ -42,14 +44,14 @@ hinge_mbsvm(
 
 \item{max.steps}{the number of iterations to solve the optimization problem.}
 
-\item{solver}{\code{"dual"} is available.}
-
 \item{fit_intercept}{if set \code{fit_intercept = TRUE},
 the function will evaluates intercept.}
 
-\item{randx}{parameter for reduce SVM, default \code{randx = 0.1}.}
+\item{reduce_set}{reduce set for reduce SVM, default \code{reduce_set = NULL}.}
 
-\item{...}{unused parameters.}
+\item{method_ls}{solver for the internal linear systems: \code{"qr"} (stacked
+QR decomposition, never forms Gram matrices) or
+\code{"normal-chol"} (Cholesky on the normal equations).}
 }
 \value{
 return \code{MBSVMClassifier} object.

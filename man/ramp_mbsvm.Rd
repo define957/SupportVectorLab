@@ -7,26 +7,28 @@
 ramp_mbsvm(
   X,
   y,
-  C = 1,
+  C = rep(1, length(unique(y))),
+  v = rep(1e-05, length(unique(y))),
   kernel = c("linear", "rbf", "poly"),
   s = 1,
   gamma = 1/ncol(X),
   degree = 3,
   coef0 = 0,
-  eps = 1e-05,
+  eps = .Machine$double.eps,
   eps.cccp = 0.01,
-  max.steps = 4000,
+  max.steps = 1e+08,
   cccp.steps = 10,
-  solver = c("dual"),
   fit_intercept = TRUE,
-  randx = 1,
-  ...
+  reduce_set = NULL,
+  method_ls = c("qr", "normal-chol")
 )
 }
 \arguments{
 \item{X, y}{dataset and label.}
 
-\item{C}{plenty term.}
+\item{C}{penalty parameters, one for each class.}
+
+\item{v}{regularization parameters, one for each class.}
 
 \item{kernel}{kernel function. The definitions of various kernel functions are as follows:
 \describe{
@@ -35,7 +37,9 @@ ramp_mbsvm(
     \item{rbf:}{\eqn{e^{(-\gamma |u-v|^2)}}{exp(-gamma*|u-v|^2)}}
 }}
 
-\item{s}{parameter for ramp loss.}
+\item{s}{the ramp threshold: the margin residual \eqn{1 - G'w} of the
+within-class samples is charged linearly while it stays below
+\code{s} and is capped at \code{s} afterwards.}
 
 \item{gamma}{parameter for \code{'rbf'} and \code{'poly'} kernel. Default \code{gamma = 1/ncol(X)}.}
 
@@ -45,20 +49,26 @@ ramp_mbsvm(
 
 \item{eps}{the precision of the optimization algorithm.}
 
-\item{eps.cccp}{the precision of the optimization algorithm.}
+\item{eps.cccp}{the tolerance of the stopping criterion: the CCCP
+iterations stop when the relative change of the objective
+function value is below \code{eps.cccp}. The monitored
+objective of one class is
+\eqn{0.5 v \|w\|^2 + 0.5 \|H w\|^2 + C \sum_i \min(\max(0, 1 - G_i'w), s)}{0.5*v*||w||^2 + 0.5*||H*w||^2 + C*sum(min(max(0, 1 - G_i'w), s))},
+i.e. the ridge penalty, the between-class least squares
+term and the within-class ramp loss.}
 
 \item{max.steps}{the number of iterations to solve the optimization problem.}
 
 \item{cccp.steps}{the number of iterations of CCCP.}
 
-\item{solver}{\code{"dual"} is available.}
-
 \item{fit_intercept}{if set \code{fit_intercept = TRUE},
 the function will evaluates intercept.}
 
-\item{randx}{parameter for reduce SVM, default \code{randx = 0.1}.}
+\item{reduce_set}{reduce set for reduce SVM, default \code{reduce_set = NULL}.}
 
-\item{...}{unused parameters.}
+\item{method_ls}{solver for the internal linear systems: \code{"qr"} (stacked
+QR decomposition, never forms Gram matrices) or
+\code{"normal-chol"} (Cholesky on the normal equations).}
 }
 \value{
 return \code{MBSVMClassifier} object.

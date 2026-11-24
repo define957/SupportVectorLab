@@ -2,7 +2,7 @@
 % Please edit documentation in R/hinge_mbsvm.R
 \name{plot.MBSVMClassifier}
 \alias{plot.MBSVMClassifier}
-\title{Plot Method for Support Vector Machine}
+\title{Plot Multiple Birth Support Vector Machine}
 \usage{
 \method{plot}{MBSVMClassifier}(x, ...)
 }
@@ -12,7 +12,7 @@
 \item{...}{unused parameter.}
 }
 \description{
-Plot Method for Support Vector Machine
+Plot Multiple Birth Support Vector Machine
 }
 \author{
 Zhang Jiaqi

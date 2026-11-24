@@ -1,16 +1,18 @@
-pin_mbsvm_dual_solver <- function(KernelX, y, C, tau, class_set, class_num,
-                                  eps, max.steps) {
+pin_mbsvm_dual_solver <- function(KernelX, y, C, v, tau, class_set, class_num,
+                                  eps, max.steps, method_ls) {
   coefk <- matrix(0, ncol(KernelX), class_num)
-  xn <- nrow(KernelX)
-  xp <- ncol(KernelX)
   for (i in 1:class_num) {
     class_idx <- which(y == class_set[i])
-    Hk <- KernelX[-class_idx, ]
-    Gk <- KernelX[class_idx, ]
-    nGk <- length(class_idx)
-    dim(Hk) <- c(xn - nGk, xp)
-    dim(Gk) <- c(nGk, xp)
-    HTH_inv_Gt <- chol2inv(chol(t(Hk) %*% Hk + diag(1e-7, ncol(Hk)))) %*% t(Gk)
+    Hk        <- KernelX[-class_idx, , drop = FALSE]
+    Gk        <- KernelX[class_idx, , drop = FALSE]
+    nGk       <- length(class_idx)
+    if (method_ls == "qr") {
+      HTH_inv_Gt <- stack_qrsolve(Hk, t(Gk), v[i])
+    } else if (method_ls == "normal-chol") {
+      A <- crossprod(Hk)
+      diag(A) <- diag(A) + v[i]
+      HTH_inv_Gt <- cholsolve(A, t(Gk))
+    }
     G_HTH_inv_Gt <- Gk %*% HTH_inv_Gt
     lb <- matrix(-tau*C[i], nGk)
     ub <- matrix(C[i], nGk)
@@ -23,9 +25,8 @@ pin_mbsvm_dual_solver <- function(KernelX, y, C, tau, class_set, class_num,
     alphak <- clip_dcd_optimizer(G_HTH_inv_Gt, ek, lb, ub, eps, max.steps, u0)$x
     coefk[, i] <- HTH_inv_Gt %*% alphak
   }
-  BaseDualHingeMBSVMClassifier <- list("coef" = coefk)
-  class(BaseDualHingeMBSVMClassifier) <- "BaseDualHingeMBSVMClassifier"
-  return(BaseDualHingeMBSVMClassifier)
+  BaseDualPinMBSVMClassifier <- list("coef" = coefk)
+  return(BaseDualPinMBSVMClassifier)
 }
 
 #' Pinball Loss Multiple Birth Support Vector Machine
@@ -34,7 +35,8 @@ pin_mbsvm_dual_solver <- function(KernelX, y, C, tau, class_set, class_num,
 #'
 #' @author Zhang Jiaqi.
 #' @param X,y dataset and label.
-#' @param C plenty term.
+#' @param C penalty parameters, one for each class.
+#' @param v regularization parameters, one for each class.
 #' @param kernel kernel function. The definitions of various kernel functions are as follows:
 #' \describe{
 #'     \item{linear:}{\eqn{u'v}{u'*v}}
@@ -47,20 +49,23 @@ pin_mbsvm_dual_solver <- function(KernelX, y, C, tau, class_set, class_num,
 #' @param tau parameter for pinball loss.
 #' @param eps the precision of the optimization algorithm.
 #' @param max.steps the number of iterations to solve the optimization problem.
-#' @param solver \code{"dual"} is available.
 #' @param fit_intercept if set \code{fit_intercept = TRUE},
 #'                      the function will evaluates intercept.
-#' @param randx parameter for reduce SVM, default \code{randx = 1}.
-#' @param ... unused parameters.
+#' @param reduce_set reduce set for reduce SVM, default \code{reduce_set = NULL}.
+#' @param method_ls solver for the internal linear systems: \code{"qr"} (stacked
+#'                  QR decomposition, never forms Gram matrices) or
+#'                  \code{"normal-chol"} (Cholesky on the normal equations).
 #' @return return \code{MBSVMClassifier} object.
 #' @export
-pin_mbsvm <- function(X, y, C = 1,
+pin_mbsvm <- function(X, y, C = rep(1, length(unique(y))),
+                      v = rep(1e-5, length(unique(y))),
                       kernel = c("linear", "rbf", "poly"),
                       gamma = 1 / ncol(X), degree = 3, coef0 = 0,
                       tau = 1,
-                      eps = 1e-5, max.steps = 4000,
-                      solver = c("dual"), fit_intercept = TRUE,
-                      randx = 1, ...) {
+                      eps = .Machine$double.eps, max.steps = 1e+8,
+                      fit_intercept = TRUE, reduce_set = NULL,
+                      method_ls = c("qr", "normal-chol")) {
+  method_ls <- match.arg(method_ls)
   X <- as.matrix(X)
   y <- as.matrix(y)
   class_set <- sort(unique(y))
@@ -68,27 +73,42 @@ pin_mbsvm <- function(X, y, C = 1,
   if (length(C) == 1) {
     C <- matrix(C, class_num)
   }
+  if (length(v) == 1) {
+    v <- matrix(v, class_num)
+  }
   kernel <- match.arg(kernel)
-  solver <- match.arg(solver)
-  kso <- kernel_select_option(X, kernel, "primal", randx,
-                              gamma, degree, coef0)
-  KernelX <- kso$KernelX
-  Kw <- kso$KernelX[kso$sample_idx, ]
-  X <- kso$X
+  KernelR <- NULL
+
+  if (kernel != "linear") {
+    kso <- kernel_select_option_(X, kernel, reduce_set, gamma, degree, coef0)
+    KernelX <- kso$KernelX
+    KernelR <- kso$KernelR
+  } else {
+    KernelX <- X
+  }
+  kxp <- ncol(KernelX)
   if (fit_intercept == TRUE) {
     KernelX <- cbind(KernelX, 1)
   }
-  if (solver == "dual") {
-    solver.res <- pin_mbsvm_dual_solver(KernelX, y, C, tau,
-                                        class_set, class_num, eps, max.steps)
-  }
-  MBSVMClassifier <- list("X" = X, "y" = y, "class_set" = class_set,
-                          "class_num" = class_num,
-                          "C" = C, "kernel" = kernel,
-                          "gamma" = gamma, "degree" = degree, "coef0" = coef0,
-                          "solver" = solver, "coef" = solver.res$coef,
-                          "fit_intercept" = fit_intercept,
-                          "Kw" = Kw)
-  class(MBSVMClassifier) <- "MBSVMClassifier"
+  solver.res <- pin_mbsvm_dual_solver(KernelX, y, C, v, tau,
+                                      class_set, class_num, eps, max.steps, method_ls)
+
+  model_specs <- list("X" = X, "y" = y, "C" = C, "v" = v, "tau" = tau,
+                      "fit_intercept" = fit_intercept,
+                      "class_set" = class_set, "class_num" = class_num)
+  model_coef <- list("coef" = solver.res$coef)
+  kernel_config <- list("kernel" = kernel,
+                        "gamma" = gamma,
+                        "degree" = degree,
+                        "coef0" = coef0,
+                        "reduce_set" = reduce_set,
+                        "KernelR" = KernelR,
+                        "KernelX" = KernelX[, 1:kxp, drop = FALSE])
+  kernel_config$w_norm <- get_mbsvm_coef_norm(kernel_config, model_coef)
+  MBSVMClassifier <- structure(
+    list("model_specs" = model_specs,
+         "model_coef" = model_coef,
+         "kernel_config" = kernel_config),
+    "class" = "MBSVMClassifier")
   return(MBSVMClassifier)
 }
