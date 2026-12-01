@@ -81,28 +81,15 @@ Rcpp::List cpp_clip_dcd_optimizer(const arma::mat& H, const arma::vec& q,
       }
     }
 
-    double lambda_opt_unclipped = numerator(best_idx) * inv_diagH(best_idx);
-    double u_old                = u(best_idx);
-    double u_new                = u_old + lambda_opt_unclipped;
-    double delta;
+    double u_old   = u(best_idx);
+    double u_new   = u_old + numerator(best_idx) * inv_diagH(best_idx);
+    u_new          = std::min(std::max(u_new, lb(best_idx)), ub(best_idx));
+    double delta   = u_new - u_old;
+    u(best_idx)    = u_new;
+    lb_u(best_idx) = lb(best_idx) - u_new;
+    ub_u(best_idx) = ub(best_idx) - u_new;
+    numerator     -= H.col(best_idx) * delta;
 
-    if (u_new < lb(best_idx)) {
-      delta = lb(best_idx) - u_old;
-      u(best_idx)    = lb(best_idx);
-      lb_u(best_idx) = 0;
-      ub_u(best_idx) = ub(best_idx) - lb(best_idx);
-    } else if (u_new > ub(best_idx)) {
-      delta = ub(best_idx) - u_old;
-      u(best_idx)    = ub(best_idx);
-      lb_u(best_idx) = lb(best_idx) - ub(best_idx);
-      ub_u(best_idx) = 0;
-    } else {
-      delta           = lambda_opt_unclipped;
-      u(best_idx)     = u_new;
-      lb_u(best_idx) -= delta;
-      ub_u(best_idx) -= delta;
-    }
-    numerator -= H.col(best_idx) * delta;
   }
 
   double obj_val = 0.5 * dot(u, q - numerator) - dot(q, u);
